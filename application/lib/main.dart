@@ -1,57 +1,32 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sizer/sizer.dart';
 
-import 'api.dart';
-import 'call_audio.dart';
-import 'screens/auth_screen.dart';
-import 'screens/home_screen.dart';
+import 'constants/app_strings.dart';
+import 'roots/routes.dart';
+import 'utils/snackbar_util.dart';
+import 'utils/theme/theme_provider.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(MyApp(api: Api()..restore(), createAudio: LiveKitAudio.new));
+  runApp(const ProviderScope(child: MyApp()));
 }
 
-class MyApp extends StatefulWidget {
-  const MyApp({super.key, required this.api, required this.createAudio});
-
-  final Api api;
-  final CallAudio Function() createAudio;
+class MyApp extends ConsumerWidget {
+  const MyApp({super.key});
 
   @override
-  State<MyApp> createState() => _MyAppState();
-}
-
-class _MyAppState extends State<MyApp> {
-  final _navigator = GlobalKey<NavigatorState>();
-  late bool _signedIn = widget.api.signedIn;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.api.addListener(_onSessionChange);
-  }
-
-  @override
-  void dispose() {
-    widget.api.removeListener(_onSessionChange);
-    super.dispose();
-  }
-
-  void _onSessionChange() {
-    if (widget.api.signedIn == _signedIn) return;
-    setState(() => _signedIn = widget.api.signedIn);
-    // Close settings or call screens left over from the old session
-    _navigator.currentState?.popUntil((route) => route.isFirst);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Voice Call',
-      navigatorKey: _navigator,
-      theme: ThemeData(colorScheme: .fromSeed(seedColor: Colors.deepPurple)),
-      home: _signedIn
-          ? HomeScreen(api: widget.api, createAudio: widget.createAudio)
-          : AuthScreen(api: widget.api),
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Sizer(
+      builder: (context, orientation, screenType) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: AppStrings.appName,
+        navigatorKey: AppRoutes.navigatorKey,
+        scaffoldMessengerKey: SnackbarUtil.messengerKey,
+        theme: ref.watch(appThemeProvider),
+        initialRoute: AppRoutes.splash,
+        onGenerateRoute: AppRoutes.generate,
+      ),
     );
   }
 }

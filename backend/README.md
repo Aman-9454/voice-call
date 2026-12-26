@@ -36,3 +36,4 @@ To use LiveKit Cloud instead, put your project's URL, key and secret in `.env`.
 | POST | /api/calls/:id/decline | Bearer (callee) | |
 | POST | /api/calls/:id/end | Bearer (either side) | |
 | GET | /health | no | |
+| WebSocket | /ws | Bearer header | server sends `{type: "call", call}` on every call change |

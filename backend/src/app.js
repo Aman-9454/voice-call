@@ -5,8 +5,9 @@ import { userRoutes } from './api/users.js';
 import { settingsRoutes } from './api/settings.js';
 import { callRoutes } from './api/calls.js';
 import { requireAuth } from './middleware/auth.js';
+import { createHub } from './realtime/hub.js';
 
-export function createApp(env) {
+export function createApp(env, hub = createHub()) {
   const app = express();
   app.use(helmet());
   app.use(express.json({ limit: '32kb' }));
@@ -16,7 +17,7 @@ export function createApp(env) {
   app.use('/api/users', requireAuth(env.JWT_SECRET), userRoutes);
   app.use('/api/settings', requireAuth(env.JWT_SECRET), settingsRoutes);
 
-  app.use('/api/calls', requireAuth(env.JWT_SECRET), callRoutes(env));
+  app.use('/api/calls', requireAuth(env.JWT_SECRET), callRoutes(env, hub));
 
   app.use((req, res) => res.status(404).json({ error: 'Not found' }));
   app.use((err, req, res, next) => {

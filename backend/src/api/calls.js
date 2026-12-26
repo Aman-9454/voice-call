@@ -8,25 +8,19 @@ import { User } from '../models/User.js';
 import { AssistantSettings } from '../models/AssistantSettings.js';
 import { joinDetails, livekitConfigured } from '../services/livekit.js';
 import { validate } from '../middleware/validate.js';
+import {
+  expireRinging,
+  notify,
+  populate,
+  scheduleExpiry,
+  toPublic,
+  transition,
+} from '../services/calls.js';
 
 const startSchema = z.strictObject({ email: z.string().trim().toLowerCase().pipe(z.email()) });
 const ACTIVE = ['ringing', 'answered'];
 
-const toPublic = (call) => ({
-  id: call.id,
-  status: call.status,
-  caller: { id: call.caller.id, name: call.caller.name },
-  callee: { id: call.callee.id, name: call.callee.name },
-  createdAt: call.createdAt,
-});
-
-const populate = (query) => query.populate('caller', 'name').populate('callee', 'name');
-
-// A call nobody picked up becomes "missed" the next time anyone looks at it
-const expireRinging = () =>
-  Call.updateMany({ status: 'ringing', ringUntil: { $lte: new Date() } }, { status: 'missed' });
-
-export function callRoutes(env) {
+export function callRoutes(env, hub) {
   const router = Router();
 
   router.use((req, res, next) => {
@@ -57,11 +51,13 @@ export function callRoutes(env) {
       { path: 'caller', select: 'name' },
       { path: 'callee', select: 'name' },
     ]);
+    notify(hub, call);
+    scheduleExpiry(hub, call);
     res.status(201).json({ call: toPublic(call), livekit: await joinDetails(env, caller, call.roomName) });
   });
 
   router.get('/incoming', async (req, res) => {
-    await expireRinging();
+    await expireRinging(hub);
     const call = await populate(
       Call.findOne({ callee: req.userId, status: 'ringing' }).sort({ createdAt: -1 }),
     );
@@ -71,7 +67,7 @@ export function callRoutes(env) {
   // Every /:id route is limited to the two people on the call
   router.param('id', async (req, res, next, id) => {
     const mine = [{ caller: req.userId }, { callee: req.userId }];
-    await expireRinging();
+    await expireRinging(hub);
     const call = mongoose.isValidObjectId(id)
       ? await populate(Call.findOne({ _id: id, $or: mine }))
       : null;
@@ -85,20 +81,16 @@ export function callRoutes(env) {
     res.status(403).json({ error: 'Only the person being called can do that' });
   };
 
-  // Moves a call between states only if it is still in the expected one
-  const transition = (call, from, update) =>
-    populate(Call.findOneAndUpdate({ _id: call._id, status: from }, update, { returnDocument: 'after' }));
-
   router.get('/:id', (req, res) => res.json({ call: toPublic(req.call) }));
 
   router.post('/:id/answer', calleeOnly, async (req, res) => {
-    const call = await transition(req.call, 'ringing', { status: 'answered', answeredAt: new Date() });
+    const call = await transition(hub, req.call._id, 'ringing', { status: 'answered', answeredAt: new Date() });
     if (!call) return res.status(409).json({ error: 'This call is no longer ringing' });
     res.json({ call: toPublic(call), livekit: await joinDetails(env, call.callee, call.roomName) });
   });
 
   router.post('/:id/decline', calleeOnly, async (req, res) => {
-    const call = await transition(req.call, 'ringing', { status: 'missed', endedAt: new Date() });
+    const call = await transition(hub, req.call._id, 'ringing', { status: 'missed', endedAt: new Date() });
     if (!call) return res.status(409).json({ error: 'This call is no longer ringing' });
     res.json({ call: toPublic(call) });
   });
@@ -108,8 +100,8 @@ export function callRoutes(env) {
     if (ACTIVE.includes(call.status)) {
       const endedAt = new Date();
       call =
-        (await transition(call, 'answered', { status: 'completed', endedAt })) ??
-        (await transition(call, 'ringing', { status: 'missed', endedAt })) ??
+        (await transition(hub, call._id, 'answered', { status: 'completed', endedAt })) ??
+        (await transition(hub, call._id, 'ringing', { status: 'missed', endedAt })) ??
         call;
     }
     res.json({ call: toPublic(call) });

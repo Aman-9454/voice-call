@@ -1,19 +1,22 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../api.dart';
+import '../../../constants/app_defaults.dart';
+import '../../../constants/app_strings.dart';
+import '../../../services/network_exceptions.dart';
+import '../../../utils/snackbar_util.dart';
+import '../../../utils/theme/palette.dart';
+import '../../../utils/theme/theme_provider.dart';
+import '../providers/settings_provider.dart';
 
-class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key, required this.api});
-
-  final Api api;
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key});
 
   @override
-  State<SettingsScreen> createState() => _SettingsScreenState();
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
-  static const _languageNames = {'hi-IN': 'Hindi', 'en-IN': 'English'};
-
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _name = TextEditingController();
   final _status = TextEditingController();
   final _instructions = TextEditingController();
@@ -42,28 +45,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _load() async {
     setState(() => _error = null);
     try {
-      final s = await widget.api.settings();
+      final s = await ref.read(settingsProvider).load();
       if (!mounted) return;
       setState(() {
-        _name.text = s['assistantName'] as String;
-        _status.text = s['status'] as String;
-        _instructions.text = s['instructions'] as String;
-        _enabled = s['enabled'] as bool;
-        _tone = s['tone'] as String;
-        _ringSeconds = (s['answerAfterSeconds'] as num).toDouble();
-        _languages.addAll((s['languages'] as List<dynamic>).cast<String>());
+        _name.text = s.assistantName;
+        _status.text = s.status;
+        _instructions.text = s.instructions;
+        _enabled = s.enabled;
+        _tone = s.tone;
+        _ringSeconds = s.answerAfterSeconds.toDouble();
+        _languages.addAll(s.languages);
         _loaded = true;
       });
-    } on ApiException catch (e) {
+    } on NetworkException catch (e) {
       if (mounted) setState(() => _error = e.message);
     }
   }
 
   Future<void> _save() async {
     setState(() => _saving = true);
-    final messenger = ScaffoldMessenger.of(context);
     try {
-      await widget.api.saveSettings({
+      await ref.read(settingsProvider).save({
         'enabled': _enabled,
         'assistantName': _name.text.trim(),
         'status': _status.text.trim(),
@@ -72,9 +74,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
         'answerAfterSeconds': _ringSeconds.round(),
         'languages': _languages.toList(),
       });
-      messenger.showSnackBar(const SnackBar(content: Text('Saved')));
-    } on ApiException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(e.message)));
+      SnackbarUtil.showSuccess(AppStrings.assistantSettings, AppStrings.saved);
+    } on NetworkException catch (e) {
+      SnackbarUtil.showError(AppStrings.assistantSettings, e.message);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -83,7 +85,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Assistant settings')),
+      appBar: AppBar(title: const Text(AppStrings.assistantSettings)),
       body: !_loaded
           ? Center(
               child: _error == null
@@ -139,7 +141,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   initialValue: _tone,
                   decoration: const InputDecoration(labelText: 'Tone'),
                   items: [
-                    for (final tone in ['friendly', 'formal', 'brief'])
+                    for (final tone in tones)
                       DropdownMenuItem(value: tone, child: Text(tone)),
                   ],
                   onChanged: (v) => _tone = v!,
@@ -148,7 +150,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 Wrap(
                   spacing: 8,
                   children: [
-                    for (final entry in _languageNames.entries)
+                    for (final entry in languageNames.entries)
                       FilterChip(
                         label: Text(entry.value),
                         selected: _languages.contains(entry.key),
@@ -173,7 +175,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 FilledButton(
                   onPressed: _saving ? null : _save,
-                  child: const Text('Save'),
+                  child: const Text(AppStrings.save),
+                ),
+                const SizedBox(height: 24),
+                const Text('App theme'),
+                const SizedBox(height: 8),
+                // Applied at once and kept on this phone
+                SegmentedButton<AppThemeChoice>(
+                  segments: [
+                    for (final choice in AppThemeChoice.values)
+                      ButtonSegment(value: choice, label: Text(choice.name)),
+                  ],
+                  selected: {ref.watch(themeProvider)},
+                  onSelectionChanged: (choice) =>
+                      ref.read(themeProvider.notifier).select(choice.first),
                 ),
               ],
             ),

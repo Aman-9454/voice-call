@@ -1,22 +1,26 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../api.dart';
+import '../../../constants/app_strings.dart';
+import '../../../roots/routes.dart';
+import '../../../services/network_exceptions.dart';
+import '../../../utils/ui_actions.dart';
+import '../providers/auth_provider.dart';
 
-class AuthScreen extends StatefulWidget {
-  const AuthScreen({super.key, required this.api});
+class LoginScreen extends ConsumerStatefulWidget {
+  const LoginScreen({super.key, this.signUp = false});
 
-  final Api api;
+  final bool signUp;
 
   @override
-  State<AuthScreen> createState() => _AuthScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _AuthScreenState extends State<AuthScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _form = GlobalKey<FormState>();
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _password = TextEditingController();
-  bool _registering = false;
   bool _busy = false;
   String? _error;
 
@@ -29,17 +33,22 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _submit() async {
-    if (!_form.currentState!.validate()) return;
+    if (_busy || !_form.currentState!.validate()) return;
+    hideKeyboard();
     setState(() {
       _busy = true;
       _error = null;
     });
+    final auth = ref.read(authProvider);
     try {
       final email = _email.text.trim();
-      _registering
-          ? await widget.api.register(_name.text.trim(), email, _password.text)
-          : await widget.api.login(email, _password.text);
-    } on ApiException catch (e) {
+      widget.signUp
+          ? await auth.register(_name.text.trim(), email, _password.text)
+          : await auth.login(email, _password.text);
+      if (!mounted) return;
+      Navigator.of(context)
+          .pushNamedAndRemoveUntil(AppRoutes.home, (_) => false);
+    } on NetworkException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -48,14 +57,17 @@ class _AuthScreenState extends State<AuthScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final signUp = widget.signUp;
     return Scaffold(
-      appBar: AppBar(title: Text(_registering ? 'Create account' : 'Log in')),
+      appBar: AppBar(
+        title: Text(signUp ? AppStrings.createAccount : AppStrings.login),
+      ),
       body: Form(
         key: _form,
         child: ListView(
           padding: const EdgeInsets.all(24),
           children: [
-            if (_registering)
+            if (signUp)
               TextFormField(
                 controller: _name,
                 decoration: const InputDecoration(labelText: 'Your name'),
@@ -84,19 +96,16 @@ class _AuthScreenState extends State<AuthScreen> {
             const SizedBox(height: 8),
             FilledButton(
               onPressed: _busy ? null : _submit,
-              child: Text(_registering ? 'Sign up' : 'Log in'),
+              child: Text(signUp ? AppStrings.signUp : AppStrings.login),
             ),
             TextButton(
               onPressed: _busy
                   ? null
-                  : () => setState(() {
-                      _registering = !_registering;
-                      _error = null;
-                    }),
+                  : () => Navigator.of(context).pushReplacementNamed(
+                      signUp ? AppRoutes.login : AppRoutes.signup,
+                    ),
               child: Text(
-                _registering
-                    ? 'I already have an account'
-                    : 'Create a new account',
+                signUp ? AppStrings.haveAccount : AppStrings.newAccount,
               ),
             ),
           ],

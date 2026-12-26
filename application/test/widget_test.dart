@@ -1,29 +1,27 @@
+import 'dart:async';
 import 'dart:convert';
 
-import 'package:application/api.dart';
-import 'package:application/call_audio.dart';
+import 'package:application/constants/app_keys.dart';
 import 'package:application/main.dart';
+import 'package:application/modules/call/models/call.dart';
+import 'package:application/modules/call/providers/call_provider.dart';
+import 'package:application/services/api_service.dart';
+import 'package:application/services/call_audio_service.dart';
+import 'package:application/services/call_socket_service.dart';
+import 'package:application/utils/theme/palette.dart';
+import 'package:application/utils/theme/theme_provider.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
-
-class MemoryStore implements TokenStore {
-  MemoryStore([this.token]);
-  String? token;
-
-  @override
-  Future<String?> read() async => token;
-
-  @override
-  Future<void> write(String? value) async => token = value;
-}
+import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeAudio implements CallAudio {
   bool connected = false;
   bool closed = false;
+  bool serverDown = false;
   VoidCallback? join;
-  VoidCallback? end;
 
   @override
   Future<void> connect(
@@ -32,9 +30,9 @@ class FakeAudio implements CallAudio {
     required VoidCallback onOtherJoined,
     required VoidCallback onEnded,
   }) async {
+    if (serverDown) throw CallServerException('refused');
     connected = true;
     join = onOtherJoined;
-    end = onEnded;
   }
 
   @override
@@ -47,6 +45,21 @@ class FakeAudio implements CallAudio {
   Future<void> close() async => closed = true;
 }
 
+class FakeSocket implements CallSocket {
+  final _events = StreamController<CallSocketEvent>.broadcast();
+
+  void send(CallSocketEvent event) => _events.add(event);
+
+  @override
+  Stream<CallSocketEvent> get events => _events.stream;
+
+  @override
+  void reconnect() {}
+
+  @override
+  void close() {}
+}
+
 Map<String, dynamic> callJson(String status) => {
   'id': 'call1',
   'status': status,
@@ -55,22 +68,26 @@ Map<String, dynamic> callJson(String status) => {
 };
 
 /// A pretend backend. `requests` records what the app asked for.
-class FakeServer {
+class FakeServer implements HttpClientAdapter {
   final requests = <String>[];
   String status = 'ringing';
-  bool incoming = false;
+  bool wrongPassword = false;
+  bool expired = false;
 
-  late final client = MockClient((request) async {
-    final route = '${request.method} ${request.url.path}';
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    final route = '${options.method} ${options.uri.path}';
     requests.add(route);
+    var code = 200;
     final room = {'url': 'ws://test', 'token': 't'};
-    final body = switch (route) {
+    Object body = switch (route) {
       'POST /api/auth/login' => {'token': 'jwt'},
       'GET /api/users/me' => {
         'user': {'email': 'me@example.com'},
-      },
-      'GET /api/calls/incoming' => {
-        'call': incoming && status == 'ringing' ? callJson(status) : null,
       },
       'POST /api/calls' || 'POST /api/calls/call1/answer' => {
         'call': callJson(status),
@@ -78,36 +95,65 @@ class FakeServer {
       },
       _ => {'call': callJson(status)},
     };
-    return http.Response(jsonEncode(body), 200);
-  });
+    if (wrongPassword && route == 'POST /api/auth/login') {
+      code = 401;
+      body = {'error': 'Wrong email or password'};
+    }
+    if (expired && route == 'GET /api/users/me') {
+      code = 401;
+      body = {'error': 'Invalid or expired token'};
+    }
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      code,
+      headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
 }
 
 void main() {
   late FakeServer server;
   late FakeAudio audio;
+  late FakeSocket socket;
 
   setUp(() {
     server = FakeServer();
     audio = FakeAudio();
+    socket = FakeSocket();
+    ApiService.dio.httpClientAdapter = server;
   });
 
-  Future<Api> start(WidgetTester tester, {String? token}) async {
-    final api = Api(
-      baseUrl: 'http://test',
-      client: server.client,
-      store: MemoryStore(token),
+  Future<void> start(WidgetTester tester, {String? token}) async {
+    SharedPreferences.setMockInitialValues({AppKeys.token: ?token});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          callAudioProvider.overrideWithValue(() => audio),
+          callSocketProvider.overrideWithValue(socket),
+          // The real theme downloads its font, which tests cannot do
+          appThemeProvider.overrideWithValue(
+            ThemeData(extensions: const [Palette.greenTheme]),
+          ),
+        ],
+        child: const MyApp(),
+      ),
     );
-    await api.restore();
-    await tester.pumpWidget(MyApp(api: api, createAudio: () => audio));
     await tester.pumpAndSettle();
-    return api;
   }
 
-  // Removes the app so its polling timers stop
-  Future<void> stop(WidgetTester tester) => tester.pumpWidget(const SizedBox());
+  // Removes the app so its polling timers stop, then lets the hang-up
+  // request sent on the way out finish
+  Future<void> stop(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  }
 
-  testWidgets('logging in opens the home screen', (tester) async {
-    await start(tester);
+  Future<void> logIn(WidgetTester tester) async {
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Email'),
       'me@example.com',
@@ -118,16 +164,46 @@ void main() {
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
     await tester.pumpAndSettle();
+  }
 
+  /// The server pushes a change to the test call.
+  Future<void> push(WidgetTester tester, String status) async {
+    server.status = status;
+    socket.send(CallChanged(Call.fromJson(callJson(status))));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> placeCall(WidgetTester tester) async {
+    await tester.enterText(find.byType(TextField), 'bilal@example.com');
+    await tester.tap(find.text('Call'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('logging in opens the home screen', (tester) async {
+    await start(tester);
+    await logIn(tester);
     expect(find.text('You are me@example.com'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('a wrong password shows the server message', (tester) async {
+    server.wrongPassword = true;
+    await start(tester);
+    await logIn(tester);
+    expect(find.text('Wrong email or password'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('an expired login returns to the login screen', (tester) async {
+    server.expired = true;
+    await start(tester, token: 'old');
+    expect(find.widgetWithText(FilledButton, 'Log in'), findsOneWidget);
     await stop(tester);
   });
 
   testWidgets('outgoing call rings, connects, then ends', (tester) async {
     await start(tester, token: 'jwt');
-    await tester.enterText(find.byType(TextField), 'bilal@example.com');
-    await tester.tap(find.text('Call'));
-    await tester.pumpAndSettle();
+    await placeCall(tester);
     expect(find.text('Ringing…'), findsOneWidget);
     expect(audio.connected, isTrue);
 
@@ -142,23 +218,39 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('an unreachable call server says so', (tester) async {
+    audio.serverDown = true;
+    await start(tester, token: 'jwt');
+    await placeCall(tester);
+    expect(find.text('Could not reach the call server.'), findsOneWidget);
+    expect(server.requests, contains('POST /api/calls/call1/end'));
+    await stop(tester);
+  });
+
   testWidgets('an unanswered call shows No answer', (tester) async {
     await start(tester, token: 'jwt');
-    await tester.enterText(find.byType(TextField), 'bilal@example.com');
-    await tester.tap(find.text('Call'));
-    await tester.pumpAndSettle();
+    await placeCall(tester);
 
-    server.status = 'missed';
-    await tester.pump(const Duration(seconds: 2));
-    await tester.pumpAndSettle();
+    await push(tester, 'missed');
     expect(find.text('No answer'), findsOneWidget);
     expect(audio.closed, isTrue);
     await stop(tester);
   });
 
-  testWidgets('incoming call can be accepted', (tester) async {
-    server.incoming = true;
+  testWidgets('a reconnect catches up on a missed update', (tester) async {
     await start(tester, token: 'jwt');
+    await placeCall(tester);
+
+    server.status = 'missed';
+    socket.send(SocketConnected());
+    await tester.pumpAndSettle();
+    expect(find.text('No answer'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('incoming call can be accepted', (tester) async {
+    await start(tester, token: 'jwt');
+    await push(tester, 'ringing');
     expect(find.text('Incoming call'), findsOneWidget);
     expect(find.text('Asha'), findsOneWidget);
 
@@ -171,14 +263,37 @@ void main() {
     await stop(tester);
   });
 
-  testWidgets('incoming call can be declined', (tester) async {
-    server.incoming = true;
+  testWidgets('incoming call can be declined, and stays gone', (tester) async {
     await start(tester, token: 'jwt');
-    server.incoming = false;
+    await push(tester, 'ringing');
     await tester.tap(find.text('Decline'));
     await tester.pumpAndSettle();
     expect(server.requests, contains('POST /api/calls/call1/decline'));
     expect(audio.connected, isFalse);
+
+    // The server repeats ringing calls after a reconnect
+    await push(tester, 'ringing');
+    expect(find.text('Incoming call'), findsNothing);
+    await stop(tester);
+  });
+
+  testWidgets('a cancelled incoming call closes itself', (tester) async {
+    await start(tester, token: 'jwt');
+    await push(tester, 'ringing');
+    await push(tester, 'missed');
+    expect(find.text('No answer'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('nothing is polled while waiting for calls', (tester) async {
+    await start(tester, token: 'jwt');
+    final before = server.requests.length;
+    await tester.pump(const Duration(seconds: 30));
+    expect(server.requests.length, before);
+
+    socket.send(SocketDisconnected());
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not connected'), findsOneWidget);
     await stop(tester);
   });
 }

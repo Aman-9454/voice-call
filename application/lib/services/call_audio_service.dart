@@ -1,6 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:livekit_client/livekit_client.dart';
 
+/// The call server (LiveKit) could not be reached.
+class CallServerException implements Exception {
+  CallServerException(this.cause);
+  final Object cause;
+
+  @override
+  String toString() => 'Call server unreachable: $cause';
+}
+
 /// The live audio of one call.
 abstract class CallAudio {
   Future<void> connect(
@@ -31,7 +40,11 @@ class LiveKitAudio implements CallAudio {
       ..on<ParticipantDisconnectedEvent>((_) => onEnded())
       ..on<RoomDisconnectedEvent>((_) => onEnded());
 
-    await _room.connect(url, token);
+    try {
+      await _room.connect(url, token);
+    } catch (e) {
+      throw CallServerException(e);
+    }
     // The user may have hung up while we were connecting
     if (_closed) return _room.disconnect();
     await _room.localParticipant?.setMicrophoneEnabled(true);
