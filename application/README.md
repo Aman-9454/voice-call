@@ -1,17 +1,26 @@
-# application
+# Voice Call app
 
-A new Flutter project.
+## Run locally (3 terminals)
+```bash
+livekit-server --dev --bind 0.0.0.0     # call audio
+cd backend && npm run dev               # API
+cd application && flutter run           # app
+```
 
-## Getting Started
+On a real phone (same Wi-Fi as the computer):
 
-This project is a starting point for a Flutter application.
+```bash
+flutter run --dart-define=API_URL=http://YOUR_LAN_IP:3000
+```
 
-A few resources to get you started if this is your first Flutter project:
+`LIVEKIT_URL` in `backend/.env` must use the same LAN IP (`ipconfig getifaddr en0`).
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+On the Android emulator, `emulator -avd <name> -no-audio` avoids a crash seen when it used the computer's microphone.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Current limits
+- Incoming calls appear only while the app is open on the home screen.
+- No ringtone yet.
+- The assistant does not answer calls yet.
+
+## Tests
+`flutter test`
