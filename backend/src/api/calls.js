@@ -15,10 +15,11 @@ import {
   scheduleExpiry,
   toPublic,
   transition,
+  unanswered,
 } from '../services/calls.js';
 
 const startSchema = z.strictObject({ email: z.string().trim().toLowerCase().pipe(z.email()) });
-const ACTIVE = ['ringing', 'answered'];
+const ACTIVE = ['ringing', 'answered', 'assistant'];
 
 export function callRoutes(env, hub) {
   const router = Router();
@@ -90,7 +91,7 @@ export function callRoutes(env, hub) {
   });
 
   router.post('/:id/decline', calleeOnly, async (req, res) => {
-    const call = await transition(hub, req.call._id, 'ringing', { status: 'missed', endedAt: new Date() });
+    const call = await unanswered(hub, req.call._id);
     if (!call) return res.status(409).json({ error: 'This call is no longer ringing' });
     res.json({ call: toPublic(call) });
   });
@@ -99,9 +100,15 @@ export function callRoutes(env, hub) {
     let { call } = req;
     if (ACTIVE.includes(call.status)) {
       const endedAt = new Date();
+      // While the assistant has the call, only the caller is on it
+      const endAssistant = () =>
+        req.call.caller.id === req.userId
+          ? transition(hub, call._id, 'assistant', { status: 'completed', endedAt })
+          : null;
       call =
         (await transition(hub, call._id, 'answered', { status: 'completed', endedAt })) ??
         (await transition(hub, call._id, 'ringing', { status: 'missed', endedAt })) ??
+        (await endAssistant()) ??
         // The other side got there first, so the copy loaded above is out of date
         (await populate(Call.findById(call._id)));
     }

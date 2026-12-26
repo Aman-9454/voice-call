@@ -10,6 +10,9 @@ const schema = z.object({
   LIVEKIT_URL: optional(z.string().regex(/^wss?:\/\//, 'must start with ws:// or wss://')),
   LIVEKIT_API_KEY: optional(z.string()),
   LIVEKIT_API_SECRET: optional(z.string()),
+  // With a key, the assistant answers calls nobody picks up
+  GOOGLE_API_KEY: optional(z.string()),
+  GEMINI_MODEL: z.preprocess((v) => (v === '' ? undefined : v), z.string().default('gemini-3.8-live')),
 });
 
 export function loadEnv(source = process.env) {

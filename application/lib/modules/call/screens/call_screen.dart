@@ -39,6 +39,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   String _message = '';
   bool _muted = false;
   bool _speaker = false;
+  bool _assistant = false;
   StreamSubscription<CallSocketEvent>? _events;
 
   @override
@@ -81,10 +82,15 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     _quietly(_audio.close());
   }
 
-  void _finish(String message) {
+  /// [endCall] is false when the call carries on without this phone.
+  void _finish(String message, {bool endCall = true}) {
     if (!mounted || _phase == _Phase.over) return;
     _events?.cancel();
-    _release();
+    if (endCall) {
+      _release();
+    } else {
+      _quietly(_audio.close());
+    }
     setState(() {
       _phase = _Phase.over;
       _message = message;
@@ -159,7 +165,14 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     if (call.isOver) {
       _finish(call.status == 'completed' ? 'Call ended' : 'No answer');
     } else if (_phase == _Phase.incoming && call.status != 'ringing') {
-      _finish('Answered on another device');
+      _finish(
+        call.withAssistant
+            ? 'Your assistant is answering'
+            : 'Answered on another device',
+        endCall: false,
+      );
+    } else if (call.withAssistant && !_assistant) {
+      setState(() => _assistant = true);
     }
   }
 
@@ -191,8 +204,8 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     final label = switch (_phase) {
       _Phase.incoming => 'Incoming call',
       _Phase.connecting => 'Connecting…',
-      _Phase.ringing => 'Ringing…',
-      _Phase.active => 'On call',
+      _Phase.ringing => _assistant ? 'Connecting the assistant…' : 'Ringing…',
+      _Phase.active => _assistant ? 'Talking to their assistant' : 'On call',
       _Phase.over => _message,
     };
 

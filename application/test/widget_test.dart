@@ -285,6 +285,35 @@ void main() {
     await stop(tester);
   });
 
+  testWidgets('an unanswered call moves to the assistant', (tester) async {
+    await start(tester, token: 'jwt');
+    await placeCall(tester);
+
+    await push(tester, 'assistant');
+    expect(find.text('Connecting the assistant…'), findsOneWidget);
+    audio.join!();
+    await tester.pump();
+    expect(find.text('Talking to their assistant'), findsOneWidget);
+
+    await tester.tap(find.text('End'));
+    await tester.pumpAndSettle();
+    expect(server.requests, contains('POST /api/calls/call1/end'));
+    await stop(tester);
+  });
+
+  testWidgets('the assistant taking over does not end the call', (tester) async {
+    await start(tester, token: 'jwt');
+    await push(tester, 'ringing');
+    await push(tester, 'assistant');
+    expect(find.text('Your assistant is answering'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pumpAndSettle();
+    expect(server.requests, isNot(contains('POST /api/calls/call1/end')));
+    expect(server.requests, isNot(contains('POST /api/calls/call1/decline')));
+    await stop(tester);
+  });
+
   testWidgets('nothing is polled while waiting for calls', (tester) async {
     await start(tester, token: 'jwt');
     final before = server.requests.length;

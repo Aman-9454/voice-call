@@ -1,5 +1,6 @@
 // Call state changes. Every change is pushed to the people on the call.
 import { Call } from '../models/Call.js';
+import { AssistantSettings } from '../models/AssistantSettings.js';
 
 export const toPublic = (call) => ({
   id: call.id,
@@ -24,8 +25,32 @@ export async function transition(hub, callId, from, update) {
   const call = await populate(
     Call.findOneAndUpdate({ _id: callId, status: from }, update, { returnDocument: 'after' }),
   );
-  if (call) notify(hub, call);
+  if (call) {
+    if (call.status === 'completed' || call.status === 'missed') hub.assistant?.stop(call.id);
+    notify(hub, call);
+  }
   return call;
+}
+
+// Nobody picked up. The callee's assistant takes the call if it can, otherwise it is missed.
+export async function unanswered(hub, callId) {
+  const ringing = hub.assistant && (await Call.findOne({ _id: callId, status: 'ringing' }));
+  if (ringing) {
+    const settings = await AssistantSettings.findOne({ user: ringing.callee });
+    if (settings?.enabled ?? true) {
+      const call = await transition(hub, callId, 'ringing', { status: 'assistant' });
+      if (call) {
+        hub.assistant.start(call, settings, ({ failed }) =>
+          transition(hub, call._id, 'assistant', {
+            status: failed ? 'missed' : 'completed',
+            endedAt: new Date(),
+          }),
+        );
+      }
+      return call;
+    }
+  }
+  return transition(hub, callId, 'ringing', { status: 'missed', endedAt: new Date() });
 }
 
 export async function expireRinging(hub) {
@@ -33,9 +58,7 @@ export async function expireRinging(hub) {
     { status: 'ringing', ringUntil: { $lte: new Date() } },
     { _id: 1 },
   );
-  for (const { _id } of stale) {
-    await transition(hub, _id, 'ringing', { status: 'missed', endedAt: new Date() });
-  }
+  for (const { _id } of stale) await unanswered(hub, _id);
 }
 
 // Tells both sides when nobody picked up
@@ -46,5 +69,7 @@ export function scheduleExpiry(hub, call) {
 
 // Timers are lost on a restart, so set them again for calls still ringing
 export async function resumeRingTimers(hub) {
+  // An assistant conversation cannot survive a restart
+  await Call.updateMany({ status: 'assistant' }, { status: 'completed', endedAt: new Date() });
   for (const call of await Call.find({ status: 'ringing' })) scheduleExpiry(hub, call);
 }

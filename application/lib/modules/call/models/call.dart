@@ -11,6 +11,9 @@ class Call {
   final String calleeName;
 
   bool get isOver => status == 'missed' || status == 'completed';
+
+  /// Nobody picked up, so the other person's assistant is taking the call.
+  bool get withAssistant => status == 'assistant';
 }
 
 /// What the app needs to join a call's audio room.

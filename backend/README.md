@@ -21,6 +21,16 @@ LIVEKIT_API_SECRET=secret
 Get your LAN IP with `ipconfig getifaddr en0`. These dev keys are public: use only on a trusted network.
 To use LiveKit Cloud instead, put your project's URL, key and secret in `.env`.
 
+## Assistant
+Set `GOOGLE_API_KEY` (free key from https://aistudio.google.com/apikey). When a call is declined or rings out,
+the callee's assistant joins the room and talks to the caller through Gemini Live, using the callee's settings.
+
+- The call's status is `assistant` while it is talking. Only the caller can end it then.
+- A conversation is cut off after 3 minutes, to protect the free quota.
+- Nothing said on the call is stored yet.
+- On Gemini's free tier, Google may use the audio to improve its products.
+- `GEMINI_MODEL` changes the model (default `gemini-3.8-live`).
+
 ## API
 | Method | Path | Auth | Body |
 |---|---|---|---|

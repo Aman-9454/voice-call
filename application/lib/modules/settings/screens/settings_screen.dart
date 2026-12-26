@@ -105,8 +105,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               padding: const EdgeInsets.all(24),
               children: [
                 const Text(
-                  'The assistant does not answer calls yet. '
-                  'It will use these settings once added.',
+                  'The assistant answers when you decline a call or do not '
+                  'pick up in time. Messages are not saved yet.',
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

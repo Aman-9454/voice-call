@@ -6,8 +6,11 @@ import { settingsRoutes } from './api/settings.js';
 import { callRoutes } from './api/calls.js';
 import { requireAuth } from './middleware/auth.js';
 import { createHub } from './realtime/hub.js';
+import { assistantAvailable, createAssistant } from './assistant/index.js';
 
 export function createApp(env, hub = createHub()) {
+  if (assistantAvailable(env)) hub.assistant ??= createAssistant(env);
+
   const app = express();
   app.use(helmet());
   app.use(express.json({ limit: '32kb' }));
