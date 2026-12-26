@@ -1,0 +1,38 @@
+# Voice call backend
+
+## Setup
+1. `npm install`
+2. `cp .env.example .env`, then fill in `MONGODB_URI` and `JWT_SECRET`
+3. `npm run dev`
+
+No Atlas account yet? `npm run dev:memory` runs with a temporary database.
+
+`npm test` runs the API tests.
+
+## Calls (LiveKit)
+Free local server: `brew install livekit`, then `livekit-server --dev --bind 0.0.0.0` and set
+
+```
+LIVEKIT_URL=ws://YOUR_LAN_IP:7880
+LIVEKIT_API_KEY=devkey
+LIVEKIT_API_SECRET=secret
+```
+
+Get your LAN IP with `ipconfig getifaddr en0`. These dev keys are public: use only on a trusted network.
+To use LiveKit Cloud instead, put your project's URL, key and secret in `.env`.
+
+## API
+| Method | Path | Auth | Body |
+|---|---|---|---|
+| POST | /api/auth/register | no | name, email, password (8+ characters) |
+| POST | /api/auth/login | no | email, password |
+| GET | /api/users/me | Bearer | |
+| GET | /api/settings | Bearer | |
+| PATCH | /api/settings | Bearer | any of: enabled, assistantName, languages, tone, status, instructions, answerAfterSeconds |
+| POST | /api/calls | Bearer | email of the person to call |
+| GET | /api/calls/incoming | Bearer | |
+| GET | /api/calls/:id | Bearer | |
+| POST | /api/calls/:id/answer | Bearer (callee) | |
+| POST | /api/calls/:id/decline | Bearer (callee) | |
+| POST | /api/calls/:id/end | Bearer (either side) | |
+| GET | /health | no | |
