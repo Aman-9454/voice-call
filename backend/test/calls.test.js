@@ -90,3 +90,10 @@ test('bad targets are rejected, and calls are off without LiveKit', async () => 
   const bare = request(createApp({ JWT_SECRET: env.JWT_SECRET }));
   await bare.get('/api/calls/incoming').set(as('a')).expect(503);
 });
+
+test('both sides hanging up at once are each told the call is completed', async () => {
+  const { id } = (await start('c', 'b').expect(201)).body.call;
+  await act('b', id, 'answer').expect(200);
+  const both = await Promise.all([act('c', id, 'end').expect(200), act('b', id, 'end').expect(200)]);
+  assert.deepEqual(both.map((r) => r.body.call.status), ['completed', 'completed']);
+});

@@ -102,7 +102,8 @@ export function callRoutes(env, hub) {
       call =
         (await transition(hub, call._id, 'answered', { status: 'completed', endedAt })) ??
         (await transition(hub, call._id, 'ringing', { status: 'missed', endedAt })) ??
-        call;
+        // The other side got there first, so the copy loaded above is out of date
+        (await populate(Call.findById(call._id)));
     }
     res.json({ call: toPublic(call) });
   });
