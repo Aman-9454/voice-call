@@ -11,7 +11,9 @@ import '../../../utils/logger.dart';
 import '../models/call.dart';
 import '../providers/call_provider.dart';
 
-enum _Phase { incoming, connecting, ringing, active, over }
+/// [handedOver]: the assistant has the call, and this phone is only waiting for
+/// it to finish.
+enum _Phase { incoming, connecting, ringing, active, handedOver, over }
 
 class CallScreen extends ConsumerStatefulWidget {
   const CallScreen.outgoing({super.key, required String this.email})
@@ -41,6 +43,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   bool _speaker = false;
   bool _assistant = false;
   StreamSubscription<CallSocketEvent>? _events;
+  Timer? _autoClose;
 
   @override
   void initState() {
@@ -59,10 +62,11 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   @override
   void dispose() {
     _events?.cancel();
+    _autoClose?.cancel();
     // Covers the back button: leaving the screen always ends the call
     if (_phase == _Phase.incoming) {
       _quietly(_calls.decline(_callId!));
-    } else if (_phase != _Phase.over) {
+    } else if (_phase != _Phase.over && _phase != _Phase.handedOver) {
       _release();
     }
     super.dispose();
@@ -82,8 +86,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     _quietly(_audio.close());
   }
 
-  /// [endCall] is false when the call carries on without this phone.
-  void _finish(String message, {bool endCall = true}) {
+  /// [endCall] is false when this phone has nothing to hang up.
+  /// [closes] is false for a problem the person should have time to read.
+  void _finish(String message, {bool endCall = true, bool closes = true}) {
     if (!mounted || _phase == _Phase.over) return;
     _events?.cancel();
     if (endCall) {
@@ -95,6 +100,16 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       _phase = _Phase.over;
       _message = message;
     });
+    if (closes) _autoClose = Timer(const Duration(seconds: 2), _closeScreen);
+  }
+
+  void _closeScreen() {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    // Already on its way out if the person pressed Close
+    if (route != null && route.isActive) {
+      Navigator.of(context).removeRoute(route);
+    }
   }
 
   Future<void> _startOutgoing() async {
@@ -114,7 +129,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       _checkStatus();
       await _join(room);
     } on NetworkException catch (e) {
-      _finish(e.message);
+      _finish(e.message, closes: false);
     }
   }
 
@@ -125,7 +140,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       if (!mounted || _phase == _Phase.over) return;
       await _join(room);
     } on NetworkException catch (e) {
-      _finish(e.message);
+      _finish(e.message, closes: false);
     }
   }
 
@@ -143,10 +158,13 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       );
     } on CallServerException catch (e) {
       appLog('$e');
-      _finish('Could not reach the call server.');
+      _finish('Could not reach the call server.', closes: false);
     } catch (e) {
       appLog('Audio failed: $e');
-      _finish('Could not start audio. Check microphone permission.');
+      _finish(
+        'Could not start audio. Check microphone permission.',
+        closes: false,
+      );
     }
   }
 
@@ -162,15 +180,22 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   }
 
   void _apply(Call call) {
-    if (call.isOver) {
-      _finish(call.status == 'completed' ? 'Call ended' : 'No answer');
-    } else if (_phase == _Phase.incoming && call.status != 'ringing') {
+    if (_phase == _Phase.handedOver) {
+      if (!call.isOver) return;
       _finish(
-        call.withAssistant
-            ? 'Your assistant is answering'
-            : 'Answered on another device',
+        call.status == 'completed'
+            ? 'Your assistant finished the call'
+            : 'Missed call',
         endCall: false,
       );
+    } else if (call.isOver) {
+      _finish(call.status == 'completed' ? 'Call ended' : 'No answer');
+    } else if (_phase == _Phase.incoming && call.status != 'ringing') {
+      if (call.withAssistant) {
+        setState(() => _phase = _Phase.handedOver);
+      } else {
+        _finish('Answered on another device', endCall: false);
+      }
     } else if (call.withAssistant && !_assistant) {
       setState(() => _assistant = true);
     }
@@ -206,6 +231,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       _Phase.connecting => 'Connecting…',
       _Phase.ringing => _assistant ? 'Connecting the assistant…' : 'Ringing…',
       _Phase.active => _assistant ? 'Talking to their assistant' : 'On call',
+      _Phase.handedOver => 'Your assistant is answering',
       _Phase.over => _message,
     };
 
@@ -251,7 +277,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   ],
                 ),
               const SizedBox(height: 24),
-              if (_phase == _Phase.over)
+              if (_phase == _Phase.over || _phase == _Phase.handedOver)
                 Center(
                   child: FilledButton(
                     onPressed: () => Navigator.of(context).pop(),

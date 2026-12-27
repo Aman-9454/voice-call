@@ -325,8 +325,44 @@ void main() {
 
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
     expect(server.requests, isNot(contains('POST /api/calls/call1/end')));
     expect(server.requests, isNot(contains('POST /api/calls/call1/decline')));
+    await stop(tester);
+  });
+
+  testWidgets('the screen follows the assistant and closes when it is done', (
+    tester,
+  ) async {
+    await start(tester, token: 'jwt');
+    await push(tester, 'ringing');
+    await push(tester, 'assistant');
+    await push(tester, 'completed');
+    expect(find.text('Your assistant finished the call'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Your assistant finished the call'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Call'), findsOneWidget);
+    expect(server.requests, isNot(contains('POST /api/calls/call1/end')));
+    await stop(tester);
+  });
+
+  testWidgets('an ended call screen closes by itself, an error stays', (
+    tester,
+  ) async {
+    await start(tester, token: 'jwt');
+    await placeCall(tester);
+    await push(tester, 'completed');
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Call ended'), findsNothing);
+
+    audio.serverDown = true;
+    server.status = 'ringing';
+    await placeCall(tester);
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Could not reach the call server.'), findsOneWidget);
     await stop(tester);
   });
 
