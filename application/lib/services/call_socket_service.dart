@@ -22,6 +22,12 @@ class CallChanged extends CallSocketEvent {
   final Call call;
 }
 
+/// The assistant finished writing notes for a call that was missed.
+class NoteReceived extends CallSocketEvent {
+  NoteReceived(this.callerName);
+  final String callerName;
+}
+
 /// Live call updates from the server.
 abstract class CallSocket {
   Stream<CallSocketEvent> get events;
@@ -91,6 +97,8 @@ class CallSocketService implements CallSocket {
       logSocket(ApiConstants.socketUrl, message);
       if (message['type'] == 'call') {
         _events.add(CallChanged(Call.fromJson(message['call'])));
+      } else if (message['type'] == 'note') {
+        _events.add(NoteReceived(message['note']['callerName'] as String));
       }
     } catch (e) {
       appLog('❌ Unreadable WebSocket message: $e');

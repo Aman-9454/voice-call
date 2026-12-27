@@ -27,7 +27,9 @@ the callee's assistant joins the room and talks to the caller through Gemini Liv
 
 - The call's status is `assistant` while it is talking. Only the caller can end it then.
 - A conversation is cut off after 3 minutes, to protect the free quota.
-- Nothing said on the call is stored yet.
+- The assistant hangs up by itself after saying goodbye.
+- After the call, the conversation and a summary are saved as the callee's note. No audio is recorded.
+- `GEMINI_NOTES_MODEL` changes the model that writes the summary (default `gemini-flash-lite-latest`).
 - On Gemini's free tier, Google may use the audio to improve its products.
 - `GEMINI_MODEL` changes the model (default `gemini-3.8-live`).
 
@@ -45,5 +47,6 @@ the callee's assistant joins the room and talks to the caller through Gemini Liv
 | POST | /api/calls/:id/answer | Bearer (callee) | |
 | POST | /api/calls/:id/decline | Bearer (callee) | |
 | POST | /api/calls/:id/end | Bearer (either side) | |
+| GET | /api/notes | Bearer | |
 | GET | /health | no | |
 | WebSocket | /ws | Bearer header | server sends `{type: "call", call}` on every call change |

@@ -18,6 +18,7 @@ class ApiConstants {
   static const String login = '/auth/login';
   static const String me = '/users/me';
   static const String settings = '/settings';
+  static const String notes = '/notes';
 
   static const String calls = '/calls';
   static String call(String id) => '/calls/$id';

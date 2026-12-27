@@ -3,7 +3,12 @@ import { GoogleGenAI, Modality } from '@google/genai';
 
 const SETUP_MS = 10_000;
 
-export async function openGemini(env, { instructions, onAudio, onInterrupted, onTranscript, onClose, baseUrl }) {
+const hangUpTool = {
+  name: 'end_call',
+  description: 'Hangs up. Use only after saying goodbye, when the caller has nothing more to add.',
+};
+
+export async function openGemini(env, { instructions, onAudio, onInterrupted, onTranscript, onHangUp, onClose, baseUrl }) {
   // The live service is not on the SDK's default API version
   const ai = new GoogleGenAI({ apiKey: env.GOOGLE_API_KEY, httpOptions: { apiVersion: 'v1beta', baseUrl } });
   const ready = Promise.withResolvers();
@@ -22,11 +27,15 @@ export async function openGemini(env, { instructions, onAudio, onInterrupted, on
     config: {
       responseModalities: [Modality.AUDIO],
       systemInstruction: instructions,
-      ...(onTranscript && { inputAudioTranscription: {}, outputAudioTranscription: {} }),
+      // The words said are what the notes are written from
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      tools: [{ functionDeclarations: [hangUpTool] }],
     },
     callbacks: {
-      onmessage: ({ setupComplete, serverContent }) => {
+      onmessage: ({ setupComplete, serverContent, toolCall }) => {
         if (setupComplete) ready.resolve();
+        if (toolCall?.functionCalls?.some((call) => call.name === hangUpTool.name)) onHangUp?.();
         if (!serverContent) return;
         if (serverContent.interrupted) onInterrupted();
         for (const part of serverContent.modelTurn?.parts ?? []) {

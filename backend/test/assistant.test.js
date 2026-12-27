@@ -26,10 +26,16 @@ const users = {};
 const started = new Map();
 const stopped = [];
 const hub = createHub();
+const notes = new Map();
+const closedRooms = [];
 hub.assistant = {
-  start: (call, settings, onDone) => started.set(call.id, onDone),
+  start: (call, settings, { onDone, onNotes }) => {
+    started.set(call.id, onDone);
+    notes.set(call.id, onNotes);
+  },
   stop: (id) => stopped.push(id),
 };
+hub.closeRoom = (name) => closedRooms.push(name);
 
 const as = (name) => ({ Authorization: `Bearer ${users[name].token}` });
 const ring = async (from = 'a') =>
@@ -77,6 +83,26 @@ test('only the caller can end an assistant call, and ending it stops the assista
   assert.ok(!stopped.includes(id));
   assert.equal(await act('a', id, 'end'), 'completed');
   assert.ok(stopped.includes(id));
+  assert.ok(closedRooms.includes((await Call.findById(id)).roomName));
+});
+
+test('the notes of an assistant call go to the callee only', async () => {
+  const id = await ring();
+  await act('b', id, 'decline');
+  await notes.get(id)({
+    summary: 'Asha wants a call back.',
+    urgency: 'high',
+    actionItems: ['Call Asha'],
+    transcript: [{ speaker: 'caller', text: 'Please call me.' }],
+  });
+
+  const mine = await api.get('/api/notes').set(as('b')).expect(200);
+  const [note] = mine.body.notes;
+  assert.equal(note.callerName, 'a');
+  assert.equal(note.urgency, 'high');
+  assert.deepEqual(note.transcript, [{ speaker: 'caller', text: 'Please call me.' }]);
+  assert.deepEqual((await api.get('/api/notes').set(as('a')).expect(200)).body.notes, []);
+  await api.get('/api/notes').expect(401);
 });
 
 test('the assistant ending the call completes it, or misses it if it never spoke', async () => {
@@ -106,6 +132,7 @@ function fakes() {
     callerListening: async () => {},
     play: () => log.push('play'),
     stopPlaying: () => log.push('interrupted'),
+    drain: async () => {},
     close: async () => log.push('room closed'),
   };
   const handlers = {};
@@ -127,33 +154,64 @@ function fakes() {
 test('a session greets, passes audio both ways and ends when the caller leaves', async () => {
   const { log, handlers, ...parts } = fakes();
   const done = [];
-  createAssistant(env, parts).start(call, null, (result) => done.push(result));
+  const written = [];
+  createAssistant(env, { ...parts, writeSummary: async () => ({ summary: 'short' }) }).start(call, null, {
+    onDone: (result) => done.push(result),
+    onNotes: (result) => written.push(result),
+  });
   await delay(10);
   handlers.onAudio(Buffer.alloc(4));
   handlers.onCallerAudio(Buffer.alloc(4));
+  handlers.onTranscript('caller', 'Please call ');
+  handlers.onTranscript('caller', 'me.');
   handlers.onInterrupted();
   handlers.onCallerLeft();
   handlers.onClose('closed by us');
   assert.deepEqual(log, ['greet', 'play', 'heard', 'interrupted', 'model closed', 'room closed']);
   assert.deepEqual(done, [{ failed: false }]);
+  await delay(10);
+  assert.deepEqual(written, [{ summary: 'short', transcript: [{ speaker: 'caller', text: 'Please call me.' }] }]);
+});
+
+test('a session hangs up after goodbye, unless the caller interrupts', async () => {
+  const { log, handlers, ...parts } = fakes();
+  const done = [];
+  const written = [];
+  createAssistant(env, { ...parts, goodbyeMs: 20 }).start(call, null, {
+    onDone: (result) => done.push(result),
+    onNotes: (result) => written.push(result),
+  });
+  await delay(10);
+  handlers.onAudio(Buffer.alloc(4));
+  handlers.onHangUp();
+  handlers.onInterrupted();
+  await delay(60);
+  assert.equal(done.length, 0);
+
+  handlers.onHangUp();
+  await delay(60);
+  assert.deepEqual(done, [{ failed: false }]);
+  assert.ok(log.includes('room closed'));
+  assert.equal(written[0].summary, 'Asha did not leave a message.');
 });
 
 test('a session reports failure, obeys the time limit and can be stopped', async () => {
   const done = [];
   const broken = { ...fakes(), openModel: async () => Promise.reject(new Error('bad key')) };
-  createAssistant(env, broken).start(call, null, (result) => done.push(result));
+  const handlers = { onDone: (result) => done.push(result), onNotes: () => assert.fail('nothing to note') };
+  createAssistant(env, broken).start(call, null, handlers);
   await delay(10);
   assert.deepEqual(done, [{ failed: true }]);
   assert.deepEqual(broken.log, ['room closed']);
 
   const slow = fakes();
-  createAssistant(env, { ...slow, maxMs: 20 }).start(call, null, (result) => done.push(result));
+  createAssistant(env, { ...slow, maxMs: 20 }).start(call, null, handlers);
   await delay(60);
   assert.equal(done.length, 2);
 
   const stoppedEarly = fakes();
   const assistant = createAssistant(env, stoppedEarly);
-  assistant.start(call, null, () => assert.fail('stop() must not report back'));
+  assistant.start(call, null, { ...handlers, onDone: () => assert.fail('stop() must not report back') });
   assistant.stop(call.id);
   await delay(10);
   assert.deepEqual(stoppedEarly.log, ['room closed']);

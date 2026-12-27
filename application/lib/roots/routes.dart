@@ -4,6 +4,7 @@ import '../modules/auth/screens/login_screen.dart';
 import '../modules/call/models/call.dart';
 import '../modules/call/screens/call_screen.dart';
 import '../modules/home/screens/home_screen.dart';
+import '../modules/notes/screens/notes_screen.dart';
 import '../modules/settings/screens/settings_screen.dart';
 import '../modules/splashandonboarding/splash_screen.dart';
 
@@ -16,6 +17,7 @@ class AppRoutes {
   static const signup = '/signup';
   static const home = '/home';
   static const settings = '/settings';
+  static const notes = '/notes';
   static const outgoingCall = '/call/outgoing';
   static const incomingCall = '/call/incoming';
 
@@ -27,6 +29,7 @@ class AppRoutes {
       signup => const LoginScreen(signUp: true),
       home => const HomeScreen(),
       settings => const SettingsScreen(),
+      notes => const NotesScreen(),
       outgoingCall => CallScreen.outgoing(email: args as String),
       incomingCall => CallScreen.incoming(call: args as Call),
       _ => const SplashScreen(),

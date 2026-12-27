@@ -1,6 +1,7 @@
 // Call state changes. Every change is pushed to the people on the call.
 import { Call } from '../models/Call.js';
 import { AssistantSettings } from '../models/AssistantSettings.js';
+import { saveNote } from './notes.js';
 
 export const toPublic = (call) => ({
   id: call.id,
@@ -26,7 +27,11 @@ export async function transition(hub, callId, from, update) {
     Call.findOneAndUpdate({ _id: callId, status: from }, update, { returnDocument: 'after' }),
   );
   if (call) {
-    if (call.status === 'completed' || call.status === 'missed') hub.assistant?.stop(call.id);
+    if (call.status === 'completed' || call.status === 'missed') {
+      hub.assistant?.stop(call.id);
+      // A call that was only ringing is left for the app to close, so it can show "No answer"
+      if (from !== 'ringing') hub.closeRoom?.(call.roomName);
+    }
     notify(hub, call);
   }
   return call;
@@ -40,12 +45,14 @@ export async function unanswered(hub, callId) {
     if (settings?.enabled ?? true) {
       const call = await transition(hub, callId, 'ringing', { status: 'assistant' });
       if (call) {
-        hub.assistant.start(call, settings, ({ failed }) =>
-          transition(hub, call._id, 'assistant', {
-            status: failed ? 'missed' : 'completed',
-            endedAt: new Date(),
-          }),
-        );
+        hub.assistant.start(call, settings, {
+          onDone: ({ failed }) =>
+            transition(hub, call._id, 'assistant', {
+              status: failed ? 'missed' : 'completed',
+              endedAt: new Date(),
+            }),
+          onNotes: (notes) => saveNote(hub, call, notes),
+        });
       }
       return call;
     }
@@ -70,6 +77,9 @@ export function scheduleExpiry(hub, call) {
 // Timers are lost on a restart, so set them again for calls still ringing
 export async function resumeRingTimers(hub) {
   // An assistant conversation cannot survive a restart
-  await Call.updateMany({ status: 'assistant' }, { status: 'completed', endedAt: new Date() });
+  for (const { _id, roomName } of await Call.find({ status: 'assistant' })) {
+    await Call.updateOne({ _id }, { status: 'completed', endedAt: new Date() });
+    hub.closeRoom?.(roomName);
+  }
   for (const call of await Call.find({ status: 'ringing' })) scheduleExpiry(hub, call);
 }

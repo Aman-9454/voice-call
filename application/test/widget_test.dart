@@ -93,6 +93,22 @@ class FakeServer implements HttpClientAdapter {
         'call': callJson(status),
         'livekit': room,
       },
+      'GET /api/notes' => {
+        'notes': [
+          {
+            'id': 'n1',
+            'callerName': 'Asha',
+            'summary': 'Asha wants a call back.',
+            'urgency': 'high',
+            'callbackTime': 'After 5',
+            'actionItems': ['Call Asha'],
+            'transcript': [
+              {'speaker': 'caller', 'text': 'Please call me.'},
+            ],
+            'createdAt': '2026-12-27T05:00:00.000Z',
+          },
+        ],
+      },
       _ => {'call': callJson(status)},
     };
     if (wrongPassword && route == 'POST /api/auth/login') {
@@ -311,6 +327,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(server.requests, isNot(contains('POST /api/calls/call1/end')));
     expect(server.requests, isNot(contains('POST /api/calls/call1/decline')));
+    await stop(tester);
+  });
+
+  testWidgets('call notes are listed and open to the conversation', (
+    tester,
+  ) async {
+    await start(tester, token: 'jwt');
+    await tester.tap(find.byTooltip('Call notes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Asha wants a call back.'), findsOneWidget);
+    expect(find.text('Urgent'), findsOneWidget);
+
+    await tester.tap(find.text('Asha'));
+    await tester.pumpAndSettle();
+    expect(find.text('Call back: After 5'), findsOneWidget);
+    expect(find.text('Asha: Please call me.'), findsOneWidget);
+    await stop(tester);
+  });
+
+  testWidgets('a new note is announced', (tester) async {
+    await start(tester, token: 'jwt');
+    socket.send(NoteReceived('Asha'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('New call note'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 3));
     await stop(tester);
   });
 

@@ -23,7 +23,7 @@ On the Android emulator, `emulator -avd <name> -no-audio` avoids a crash seen wh
 ## Current limits
 - Incoming calls arrive over a WebSocket, so they ring only while the app is open.
 - No ringtone yet.
-- The assistant takes a message by voice, but the message is not saved yet.
+- The assistant saves notes and the conversation (see Call notes), but no audio recording.
 
 ## Tests
 `flutter test`

@@ -15,6 +15,8 @@ class AppStrings {
   static const String close = 'Close';
 
   static const String assistantSettings = 'Assistant settings';
+  static const String callNotes = 'Call notes';
+  static const String newNote = 'New call note';
   static const String save = 'Save';
   static const String saved = 'Saved';
 }

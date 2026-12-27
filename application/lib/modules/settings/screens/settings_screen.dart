@@ -106,7 +106,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               children: [
                 const Text(
                   'The assistant answers when you decline a call or do not '
-                  'pick up in time. Messages are not saved yet.',
+                  'pick up in time. Its notes appear under Call notes.',
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,

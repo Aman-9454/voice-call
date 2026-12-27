@@ -13,6 +13,10 @@ const schema = z.object({
   // With a key, the assistant answers calls nobody picks up
   GOOGLE_API_KEY: optional(z.string()),
   GEMINI_MODEL: z.preprocess((v) => (v === '' ? undefined : v), z.string().default('gemini-3.8-live')),
+  GEMINI_NOTES_MODEL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().default('gemini-flash-lite-latest'),
+  ),
 });
 
 export function loadEnv(source = process.env) {

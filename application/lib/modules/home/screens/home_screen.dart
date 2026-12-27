@@ -8,6 +8,7 @@ import '../../../roots/routes.dart';
 import '../../../services/call_socket_service.dart';
 import '../../../services/network_exceptions.dart';
 import '../../../utils/session_mannager.dart';
+import '../../../utils/snackbar_util.dart';
 import '../../../utils/ui_actions.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../call/providers/call_provider.dart';
@@ -78,6 +79,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           _lastIncomingId = call.id;
           _openCall(AppRoutes.incomingCall, call);
         }
+      case NoteReceived(:final callerName):
+        SnackbarUtil.showSuccess(AppStrings.newNote, 'From $callerName');
     }
   }
 
@@ -100,6 +103,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       appBar: AppBar(
         title: const Text(AppStrings.appName),
         actions: [
+          IconButton(
+            tooltip: AppStrings.callNotes,
+            icon: const Icon(Icons.description_outlined),
+            onPressed: () => Navigator.of(context).pushNamed(AppRoutes.notes),
+          ),
           IconButton(
             tooltip: AppStrings.assistantSettings,
             icon: const Icon(Icons.support_agent),

@@ -92,11 +92,17 @@ export async function joinCallRoom(env, call, { onCallerAudio, onCallerLeft, wai
       turn += 1;
       source.clearQueue();
     },
+    // Resolves once everything queued has been heard
+    async drain() {
+      await queue;
+      await source.waitForPlayout();
+    },
     async close() {
       turn += 1;
       source.clearQueue();
-      await Promise.all(readers.map((reader) => reader.cancel()));
+      // Leave first, so that nothing below can keep us in the room
       await room.disconnect();
+      await Promise.allSettled(readers.map((reader) => reader.cancel()));
       await queue;
       await source.close();
     },
